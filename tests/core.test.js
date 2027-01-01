@@ -1,0 +1,12 @@
+const test=require('node:test');const a=require('node:assert/strict');const F=require('../core.js');
+test('handles quotes, escaped quote, multiline, CRLF, BOM',()=>{const d=F.parse('\uFEFFid,note\r\n1,"hi, ""x"""\r\n2,"line\nnew"\r\n');a.deepEqual(d.rows,[['1','hi, "x"'],['2','line\nnew']]);});
+test('delimiter detection',()=>{a.equal(F.delimiter('a;b;c\n1;2;3'),';');a.deepEqual(F.parse('a\tb\n1\t2').cols,['a','b']);});
+test('malformed width and quote rejected',()=>{for(const s of ['a,b\n1','a,b\n"1','a,b\n"1"x,2','a,a\n1,2','a,\n1,2',''])a.throws(()=>F.parse(s));});
+test('quality metrics and strict numeric',()=>{let p=F.profile(F.parse('a,b,c\n2,2024-02-29,true\n4,2024-03-01,false\n2,2024-02-29,true\n, ,false'));a.equal(p.duplicate,1);a.equal(p.missing,2);a.equal(p.columns[0].stats.median,2);a.equal(p.columns[0].type,'number');a.equal(p.columns[1].type,'date');a.equal(p.columns[2].type,'boolean');a.ok(!F.isDate('2025-02-29'));a.ok(!F.number('0x10'));});
+test('reversible functional transform trim and dedupe',()=>{let d=F.parse('a,b\n x ,\nx,\ny,z');let r=F.transform(d,{trim:true,fill:true,column:'b',value:'n',dedupe:true});a.deepEqual(r.data.rows,[['x','n'],['y','z']]);a.equal(r.edited,3);a.equal(r.removed,1);a.equal(d.rows[0][0],' x ');});
+test('drop incomplete and lowercase',()=>{let r=F.transform(F.parse('a,b\nHELLO,x\nHi,\n'),{normalize:true,column:'a',dropMissing:true});a.deepEqual(r.data.rows,[['hello','x']]);});
+test('csv escapes quotes and formula data and headers',()=>{let d={cols:['=COMMAND','b'],rows:[['+SUM(1,2)','x"y'],['-4',' @x']]};let parsed=F.parse(F.csv(d));a.equal(parsed.cols[0],"'=COMMAND");a.deepEqual(parsed.rows,[["'+SUM(1,2)",'x"y'],['-4',"' @x"]]);a.deepEqual(F.parse(F.csv(d,false)),d);});
+test('headers-only dataset valid',()=>{let p=F.profile(F.parse('a,b\n'));a.equal(p.rows,0);a.equal(p.completeness,100);a.equal(p.columns[0].type,'empty');});
+test('cap 200 columns',()=>{a.throws(()=>F.parse(Array.from({length:201},(_,i)=>i).join(',')));});
+test('trailing empty fields retained',()=>{a.deepEqual(F.parse('a,b\n1,').rows,[['1','']]);a.deepEqual(F.parse('a,b\n1,""').rows,[['1','']]);});
+test('CSV cell limit rejects oversized rectangular datasets',()=>{const h=Array.from({length:101},(_,i)=>'c'+i).join(',');const r=Array(101).fill('x').join(',');a.throws(()=>F.parse(h+'\n'+(r+'\n').repeat(10000)),/1,000,000/);});
